@@ -1,0 +1,29 @@
+[build-system]
+requires = ["hatchling"]
+build-backend = "hatchling.build"
+
+[project]
+name = "rattle-lsp"
+version = "0.1.0"
+description = "Language Server Protocol implementation for the Rattle programming language"
+readme = "README.md"
+requires-python = ">=3.11"
+license = { text = "MIT" }
+keywords = ["rattle", "lsp", "language-server", "formal-verification"]
+authors = [{ name = "Saad Fikri" }]
+dependencies = [
+    "pygls>=3.0.0",
+    "lsprotocol>=2023.0.0",
+]
+
+[project.optional-dependencies]
+dev = ["pytest>=8.0"]
+
+[project.scripts]
+rattle-lsp = "rattle_lsp.server:main"
+
+[tool.hatch.build.targets.wheel]
+packages = ["rattle_lsp"]
+
+[tool.pytest.ini_options]
+testpaths = ["test"]
