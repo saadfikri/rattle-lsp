@@ -102,21 +102,29 @@ server = LanguageServer("rattle-lsp", f"v{__version__}")
 
 
 def _find_rattle_binary() -> str | None:
-    """Locate the rattle compiler binary.
+    """Locate the rattle compiler binary (cross-platform).
 
     Resolution order:
-    1. RATTLE_BINARY environment variable.
+    1. ``RATTLE_BINARY`` environment variable.
     2. ``~/.rattle-mac/bin/rattle`` (rattle-mac default install path).
-    3. PATH lookup via shutil.which.
+    3. PATH lookup via ``shutil.which`` (handles ``.exe`` on Windows).
     """
     env_bin = os.environ.get("RATTLE_BINARY")
     if env_bin and Path(env_bin).is_file():
         return env_bin
 
-    mac_bin = Path.home() / ".rattle-mac" / "bin" / "rattle"
-    if mac_bin.is_file():
-        return str(mac_bin)
+    # Default install directory (works on all platforms via Path.home())
+    default_bin = Path.home() / ".rattle-mac" / "bin" / "rattle"
+    if default_bin.is_file():
+        return str(default_bin)
 
+    # On Windows, also check for rattle.exe in the default location
+    if os.name == "nt":
+        default_exe = default_bin.with_suffix(".exe")
+        if default_exe.is_file():
+            return str(default_exe)
+
+    # shutil.which handles .exe/.cmd extensions automatically on Windows
     return shutil.which("rattle")
 
 
