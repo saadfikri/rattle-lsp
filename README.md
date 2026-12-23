@@ -1,6 +1,6 @@
 # rattle-lsp
 
-Language Server Protocol (LSP) implementation for the [Rattle](https://github.com/aspect-build/rattle) programming language.
+Language Server Protocol (LSP) implementation for the [Rattle](https://github.com/saadfikri/rattle-mac) programming language.
 
 ## Features
 
