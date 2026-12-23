@@ -2,11 +2,9 @@
 
 from __future__ import annotations
 
-import pytest
 from lsprotocol.types import DiagnosticSeverity
 
 from rattle_lsp.diagnostics import parse_rattle_errors
-
 
 URI = "file:///home/user/project/main.rt"
 URI_SUBDIR = "file:///home/user/project/src/lib.rt"
@@ -16,6 +14,7 @@ URI_SUBDIR = "file:///home/user/project/src/lib.rt"
 # Helpers
 # ---------------------------------------------------------------------------
 
+
 def _diags(stderr: str, uri: str = URI):
     return parse_rattle_errors(stderr, uri)
 
@@ -23,6 +22,7 @@ def _diags(stderr: str, uri: str = URI):
 # ---------------------------------------------------------------------------
 # Single-line parsing
 # ---------------------------------------------------------------------------
+
 
 class TestSingleLine:
     def test_parse_single_error(self):
@@ -62,6 +62,7 @@ class TestSingleLine:
 # 1-based to 0-based conversion
 # ---------------------------------------------------------------------------
 
+
 class TestPositionConversion:
     def test_line_1_becomes_0(self):
         stderr = "main.rt:1:1: error[E0001]: first line"
@@ -98,6 +99,7 @@ class TestPositionConversion:
 # Multiple diagnostics
 # ---------------------------------------------------------------------------
 
+
 class TestMultipleDiagnostics:
     def test_parse_multiple_errors(self):
         stderr = (
@@ -125,6 +127,7 @@ class TestMultipleDiagnostics:
 # Empty / non-matching input
 # ---------------------------------------------------------------------------
 
+
 class TestEdgeCases:
     def test_empty_stderr_returns_empty_list(self):
         assert _diags("") == []
@@ -133,10 +136,7 @@ class TestEdgeCases:
         assert _diags("   \n\t\n  ") == []
 
     def test_non_matching_lines_ignored(self):
-        stderr = (
-            "Compiling rattle project...\n"
-            "Build finished in 0.42s\n"
-        )
+        stderr = "Compiling rattle project...\nBuild finished in 0.42s\n"
         assert _diags(stderr) == []
 
     def test_partial_match_ignored(self):

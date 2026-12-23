@@ -147,14 +147,14 @@ HOVER_DOCS: dict[str, str] = {
     # ------------------------------------------------------------------- types
     "i32": (
         "**i32** — 32-bit signed integer\n\n"
-        "Range: −2,147,483,648 to 2,147,483,647.\n\n"
+        "Range: -2,147,483,648 to 2,147,483,647.\n\n"
         "```rattle\n"
         "let x: i32 = -100;\n"
         "```"
     ),
     "i64": (
         "**i64** — 64-bit signed integer\n\n"
-        "Range: −9,223,372,036,854,775,808 to 9,223,372,036,854,775,807.\n\n"
+        "Range: -9,223,372,036,854,775,808 to 9,223,372,036,854,775,807.\n\n"
         "```rattle\n"
         "let big: i64 = 9_000_000_000;\n"
         "```"
@@ -192,7 +192,7 @@ HOVER_DOCS: dict[str, str] = {
         "**str** — string type\n\n"
         "An immutable UTF-8 string slice.\n\n"
         "```rattle\n"
-        "let greeting: str = \"hello\";\n"
+        'let greeting: str = "hello";\n'
         "```"
     ),
     "void": (
@@ -200,7 +200,7 @@ HOVER_DOCS: dict[str, str] = {
         "Used as the return type of functions that do not return a value.\n\n"
         "```rattle\n"
         "fn print_hello() -> void {\n"
-        "    print(\"hello\");\n"
+        '    print("hello");\n'
         "}\n"
         "```"
     ),

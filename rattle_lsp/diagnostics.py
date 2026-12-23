@@ -12,9 +12,7 @@ from lsprotocol.types import (
 )
 
 # Matches: filename:line:col: (error|warning|note)[CODE]: message
-DIAG_RE = re.compile(
-    r"^(.+?):(\d+):(\d+):\s+(error|warning|note)\[([^\]]+)\]:\s+(.+)$"
-)
+DIAG_RE = re.compile(r"^(.+?):(\d+):(\d+):\s+(error|warning|note)\[([^\]]+)\]:\s+(.+)$")
 
 _SEVERITY_MAP: dict[str, DiagnosticSeverity] = {
     "error": DiagnosticSeverity.Error,
@@ -44,6 +42,7 @@ def parse_rattle_errors(stderr: str, uri: str) -> list[Diagnostic]:
     # Keep just the last path component so "main.rt:3:5:..." matches any URI
     # that ends with "main.rt".
     import os
+
     bare_basename = os.path.basename(bare_name)
 
     for line in stderr.splitlines():

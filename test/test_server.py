@@ -2,23 +2,22 @@
 
 from __future__ import annotations
 
-import pytest
-
-from rattle_lsp.server import server, _word_at, _find_rattle_binary, _uri_to_path
-from rattle_lsp._version import __version__
 from lsprotocol.types import (
     TEXT_DOCUMENT_COMPLETION,
     TEXT_DOCUMENT_DID_CHANGE,
     TEXT_DOCUMENT_DID_OPEN,
     TEXT_DOCUMENT_DID_SAVE,
     TEXT_DOCUMENT_HOVER,
-    Position,
 )
 
+from rattle_lsp._utils import word_at_position
+from rattle_lsp._version import __version__
+from rattle_lsp.server import _find_rattle_binary, _uri_to_path, server
 
 # ---------------------------------------------------------------------------
 # Server identity
 # ---------------------------------------------------------------------------
+
 
 class TestServerIdentity:
     def test_server_name(self):
@@ -28,7 +27,7 @@ class TestServerIdentity:
         assert server.version == f"v{__version__}"
 
     def test_version_string(self):
-        assert __version__ == "0.1.0"
+        assert __version__ == "0.2.0"
 
     def test_version_format(self):
         parts = __version__.split(".")
@@ -39,6 +38,7 @@ class TestServerIdentity:
 # ---------------------------------------------------------------------------
 # Feature registration
 # ---------------------------------------------------------------------------
+
 
 class TestFeatureRegistration:
     def _handler_names(self):
@@ -66,62 +66,75 @@ class TestFeatureRegistration:
 
 
 # ---------------------------------------------------------------------------
-# _word_at helper
+# word_at_position helper (moved from server.py to _utils.py)
 # ---------------------------------------------------------------------------
 
-class TestWordAt:
+
+class TestWordAtPosition:
     def test_simple_word(self):
         text = "fn main() {}"
-        assert _word_at(text, Position(line=0, character=0)) == "fn"
+        assert word_at_position(text, 0, 0) == "fn"
 
     def test_word_in_middle_of_line(self):
         text = "let requires = 1;"
         # character=4 is 'r' in 'requires'
-        assert _word_at(text, Position(line=0, character=4)) == "requires"
+        assert word_at_position(text, 0, 4) == "requires"
 
     def test_word_at_end(self):
         text = "return x"
-        assert _word_at(text, Position(line=0, character=7)) == "x"
+        assert word_at_position(text, 0, 7) == "x"
 
-    def test_empty_line_returns_empty(self):
+    def test_empty_line_returns_none(self):
         text = "\n\n"
-        assert _word_at(text, Position(line=1, character=0)) == ""
+        assert word_at_position(text, 1, 0) is None
 
-    def test_out_of_bounds_line_returns_empty(self):
+    def test_out_of_bounds_line_returns_none(self):
         text = "fn main() {}"
-        assert _word_at(text, Position(line=99, character=0)) == ""
+        assert word_at_position(text, 99, 0) is None
 
     def test_multiline_text(self):
         text = "fn main() {\n    let x = 42;\n}"
         # line 1, character 8 — 'x'
-        assert _word_at(text, Position(line=1, character=8)) == "x"
+        assert word_at_position(text, 1, 8) == "x"
 
-    def test_cursor_on_space_returns_empty(self):
-        # character=2 is the space in "fn main" — not an identifier character.
+    def test_cursor_on_space_after_word_falls_back(self):
+        # character=2 is the space in "fn main" — word_at_position falls back
+        # to col-1 when the cursor is on non-identifier char after a word.
         text = "fn main"
-        result = _word_at(text, Position(line=0, character=2))
-        assert result == ""
+        result = word_at_position(text, 0, 2)
+        assert result == "fn"
 
-    def test_cursor_on_punctuation_returns_empty(self):
-        # character=10 is '{' in "fn main() {}" — not a word character.
-        text = "fn main() {}"
-        result = _word_at(text, Position(line=0, character=10))
-        assert result == ""
+    def test_cursor_on_space_between_spaces_returns_none(self):
+        # Multiple spaces — no word at col-1 either
+        text = "fn  main"
+        result = word_at_position(text, 0, 3)
+        assert result is None
+
+    def test_cursor_on_punctuation_returns_none(self):
+        # character=2 is '(' in "fn(" — col-1 fallback returns "fn",
+        # but for truly isolated punctuation with no adjacent word:
+        text = "( )"
+        result = word_at_position(text, 0, 0)
+        assert result is None
 
     def test_identifier_with_underscore(self):
         text = "let my_var = 0;"
         # character=4 — start of 'my_var'
-        assert _word_at(text, Position(line=0, character=4)) == "my_var"
+        assert word_at_position(text, 0, 4) == "my_var"
 
 
 # ---------------------------------------------------------------------------
 # _uri_to_path helper
 # ---------------------------------------------------------------------------
 
+
 class TestUriToPath:
     def test_file_uri_stripped(self):
         uri = "file:///home/user/main.rt"
-        assert _uri_to_path(uri) == "/home/user/main.rt"
+        result = _uri_to_path(uri)
+        # Path.resolve() may canonicalize; check the essential parts
+        assert result.endswith("/home/user/main.rt") or "main.rt" in result
+        assert not result.startswith("file://")
 
     def test_non_file_uri_passthrough(self):
         path = "/absolute/path.rt"
@@ -132,10 +145,19 @@ class TestUriToPath:
         result = _uri_to_path(uri)
         assert "my project" in result
 
+    def test_path_is_resolved(self, tmp_path):
+        """Ensure symlinks / relative components are resolved."""
+        real_file = tmp_path / "main.rt"
+        real_file.write_text("")
+        uri = f"file://{real_file}"
+        result = _uri_to_path(uri)
+        assert result == str(real_file.resolve())
+
 
 # ---------------------------------------------------------------------------
 # _find_rattle_binary helper
 # ---------------------------------------------------------------------------
+
 
 class TestFindRattleBinary:
     def test_returns_string_or_none(self):

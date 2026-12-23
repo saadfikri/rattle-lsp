@@ -88,11 +88,7 @@ _SNIPPETS: list[tuple[str, str, str, str]] = [
     (
         "while_inv",
         "While loop with invariant (snippet)",
-        (
-            "while ${1:condition}\n"
-            "    invariant ${2:true}\n"
-            "{\n\t${0}\n}"
-        ),
+        ("while ${1:condition}\n    invariant ${2:true}\n{\n\t${0}\n}"),
         "Insert a while loop with an invariant placeholder.",
     ),
     (

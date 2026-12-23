@@ -1,12 +1,28 @@
 # rattle-lsp
 
-Language Server Protocol (LSP) implementation for the [Rattle](https://github.com/anthropics/rattle) programming language.
+Language Server Protocol (LSP) implementation for the [Rattle](https://github.com/aspect-build/rattle) programming language.
 
 ## Features
 
-- **Diagnostics** — real-time error highlighting via `rattle build --unproved`
-- **Hover** — inline documentation for all keywords, contract annotations, and types
-- **Completion** — keyword, contract snippet, and type completions with VS Code snippet syntax
+| Feature | Description |
+|---------|-------------|
+| **Diagnostics** | Real-time error highlighting via `rattle build --unproved` |
+| **Hover** | Inline documentation for keywords, contract annotations, and types |
+| **Completion** | Keyword, contract snippet, and type completions with snippet syntax |
+| **Document Symbols** | Outline view for `fn`, `struct`, `trait`, `impl`, `mod`, `enum`, `const`, `type` |
+| **Folding Ranges** | Collapsible regions for brace blocks, comment runs, and import groups |
+| **Semantic Tokens** | Rich syntax highlighting for keywords, types, functions, strings, numbers, comments, and contract keywords |
+| **Signature Help** | Function parameter hints at call sites with active-parameter tracking |
+| **Document Formatting** | Integration with `rattle-fmt`; fallback to built-in indent normalizer |
+| **Code Actions** | Quick-fixes: add `requires`/`ensures` clauses, make variable mutable, add type annotations |
+| **Go to Definition** | Jump to `fn`, `struct`, `trait`, `let` declarations within a file |
+| **Find References** | Locate all usages of a symbol within a file |
+| **Rename** | Rename variables, functions, and types across a file with validation |
+| **Prepare Rename** | Validates symbol can be renamed before showing rename UI |
+| **Document Highlight** | Highlight all occurrences of the symbol under the cursor |
+| **Selection Range** | Smart expand/shrink selection (word, line, block, declaration, document) |
+| **Inlay Hints** | Inferred type annotations on `let` bindings and parameter names at call sites |
+| **Workspace Symbols** | Search symbols across all open documents |
 
 ## Install
 
@@ -50,8 +66,11 @@ The server resolves the compiler in this order:
 ## Development
 
 ```bash
-uv venv .venv && uv pip install -e ".[dev]" --python .venv/bin/python
-.venv/bin/python -m pytest test/ -q
+python3 -m venv .venv
+.venv/bin/pip install -e ".[dev]"
+.venv/bin/python -m ruff check rattle_lsp/ test/
+.venv/bin/python -m mypy rattle_lsp/
+.venv/bin/python -m pytest test/
 ```
 
 ## License

@@ -2,14 +2,12 @@
 
 from __future__ import annotations
 
-import pytest
-
-from rattle_lsp.hover import get_hover, HOVER_DOCS
-
+from rattle_lsp.hover import HOVER_DOCS, get_hover
 
 # ---------------------------------------------------------------------------
 # Contract keywords
 # ---------------------------------------------------------------------------
+
 
 class TestContractKeywords:
     def test_requires_returns_markdown(self):
@@ -42,6 +40,7 @@ class TestContractKeywords:
 # Function and control-flow keywords
 # ---------------------------------------------------------------------------
 
+
 class TestControlKeywords:
     def test_fn_returns_markdown(self):
         result = get_hover("fn")
@@ -72,6 +71,7 @@ class TestControlKeywords:
 # ---------------------------------------------------------------------------
 # Types
 # ---------------------------------------------------------------------------
+
 
 class TestTypes:
     def test_i32_returns_description(self):
@@ -116,6 +116,7 @@ class TestTypes:
 # Unknown / edge cases
 # ---------------------------------------------------------------------------
 
+
 class TestUnknown:
     def test_unknown_word_returns_none(self):
         assert get_hover("foobar") is None
@@ -134,6 +135,7 @@ class TestUnknown:
 # ---------------------------------------------------------------------------
 # Content quality checks
 # ---------------------------------------------------------------------------
+
 
 class TestContentQuality:
     def test_requires_contains_code_example(self):

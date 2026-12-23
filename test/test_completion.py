@@ -36,6 +36,7 @@ def by_label(items):
 # Basic structure
 # ---------------------------------------------------------------------------
 
+
 class TestBasicStructure:
     def test_returns_non_empty_list(self, items):
         assert len(items) > 0
@@ -51,6 +52,7 @@ class TestBasicStructure:
 # ---------------------------------------------------------------------------
 # Keywords present
 # ---------------------------------------------------------------------------
+
 
 class TestKeywords:
     def test_fn_keyword_present(self, labels):
@@ -79,6 +81,7 @@ class TestKeywords:
 # Contract keywords present
 # ---------------------------------------------------------------------------
 
+
 class TestContractKeywords:
     def test_requires_present(self, labels):
         assert "requires" in labels
@@ -99,6 +102,7 @@ class TestContractKeywords:
 # ---------------------------------------------------------------------------
 # Types present
 # ---------------------------------------------------------------------------
+
 
 class TestTypes:
     def test_i32_present(self, labels):
@@ -130,12 +134,10 @@ class TestTypes:
 # Snippet items
 # ---------------------------------------------------------------------------
 
+
 class TestSnippets:
     def test_fn_snippet_present(self, items):
-        snippet_items = [
-            i for i in items
-            if i.insert_text_format == InsertTextFormat.Snippet
-        ]
+        snippet_items = [i for i in items if i.insert_text_format == InsertTextFormat.Snippet]
         assert len(snippet_items) > 0
 
     def test_requires_snippet_has_insert_text(self, items):
@@ -148,18 +150,15 @@ class TestSnippets:
 
     def test_fn_snippet_insert_text_contains_placeholder(self, items):
         snippet_fn = [
-            i for i in items
-            if i.label in ("fn", "fn_verified")
-            and i.insert_text_format == InsertTextFormat.Snippet
+            i
+            for i in items
+            if i.label in ("fn", "fn_verified") and i.insert_text_format == InsertTextFormat.Snippet
         ]
         assert len(snippet_fn) > 0
         assert any("${" in (i.insert_text or "") for i in snippet_fn)
 
     def test_snippet_kind_is_snippet(self, items):
-        snippet_items = [
-            i for i in items
-            if i.insert_text_format == InsertTextFormat.Snippet
-        ]
+        snippet_items = [i for i in items if i.insert_text_format == InsertTextFormat.Snippet]
         for item in snippet_items:
             assert item.kind == CompletionItemKind.Snippet
 
@@ -168,21 +167,18 @@ class TestSnippets:
 # Item kind correctness
 # ---------------------------------------------------------------------------
 
+
 class TestItemKinds:
     def test_keyword_items_have_keyword_kind(self, items):
         # For each label, assert that at least one item with Keyword kind exists.
         keyword_labels = {"let", "mut", "if", "else", "while", "for", "return", "match"}
-        keyword_item_labels = {
-            i.label for i in items if i.kind == CompletionItemKind.Keyword
-        }
+        keyword_item_labels = {i.label for i in items if i.kind == CompletionItemKind.Keyword}
         for label in keyword_labels:
             assert label in keyword_item_labels, f"No Keyword-kind item for label: {label}"
 
     def test_type_items_have_type_kind(self, items):
         type_labels = {"i32", "i64", "u32", "u64", "bool", "str"}
-        type_item_labels = {
-            i.label for i in items if i.kind == CompletionItemKind.TypeParameter
-        }
+        type_item_labels = {i.label for i in items if i.kind == CompletionItemKind.TypeParameter}
         for label in type_labels:
             assert label in type_item_labels, f"No TypeParameter-kind item for label: {label}"
 
@@ -195,15 +191,18 @@ class TestItemKinds:
 # Insert text
 # ---------------------------------------------------------------------------
 
+
 class TestInsertText:
     def test_all_items_have_insert_text(self, items):
         for item in items:
-            assert item.insert_text is not None and item.insert_text != ""
+            assert item.insert_text is not None
+            assert item.insert_text != ""
 
     def test_plain_keyword_insert_text_matches_label(self, items):
         # For plain-text keyword items the insertText should equal the label.
         keyword_items = [
-            i for i in items
+            i
+            for i in items
             if i.kind == CompletionItemKind.Keyword
             and i.insert_text_format == InsertTextFormat.PlainText
         ]
