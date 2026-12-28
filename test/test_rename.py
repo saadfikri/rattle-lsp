@@ -690,3 +690,219 @@ class TestRenameHarderText:
         start = time.monotonic()
         get_rename_edits("fn g(n: u8) {}\n" + text, URI, 0, 5, "made")
         assert time.monotonic() - start < 5
+
+
+class TestWhatComesFromElsewhere:
+    """A rename that forgets a place, or changes one of another file, breaks the program."""
+
+    @staticmethod
+    def renamed(marked: str) -> str | None:
+        at = marked.index("@")
+        text = marked.replace("@", "")
+        edits = get_rename_edits(text, "u", 0, at, "zz")
+        if edits is None:
+            return None
+        for edit in reversed(edits.changes["u"]):
+            start, end = edit.range.start.character, edit.range.end.character
+            text = text[:start] + edit.new_text + text[end:]
+        return text
+
+    @pytest.mark.parametrize(
+        ("text", "expected"),
+        [
+            (
+                "macro_rules! @m {} pub(crate) use m; m!();",
+                "macro_rules! zz {} pub(crate) use zz; zz!();",
+            ),
+            (
+                "macro_rules! m {} pub(crate) use @m; m!();",
+                "macro_rules! zz {} pub(crate) use zz; zz!();",
+            ),
+            ("macro_rules! @m {} use crate::{k, m};", "macro_rules! zz {} use crate::{k, zz};"),
+            ("macro_rules! @m {} use o::m; use m::n;", "macro_rules! zz {} use o::m; use m::n;"),
+            ("macro_rules! @m {} fn m() {} use m;", None),
+            ("use o::R; fn f() { let r = R { @id: 0 }; r.id }", None),
+            (
+                "use o::R; fn f() { let @id = 1; R { id: id } }",
+                "use o::R; fn f() { let zz = 1; R { id: zz } }",
+            ),
+            (
+                "use o::R; fn f() { let @id = 1; o::R { a, id: id } }",
+                "use o::R; fn f() { let zz = 1; o::R { a, id: zz } }",
+            ),
+            ("use o::R; fn f() { let @id = 1; R { id } }", None),
+            (
+                "use o::R; struct A { id: u8 } fn f(@id: u8) { R { id: id } }",
+                "use o::R; struct A { zz: u8 } fn f(zz: u8) { R { id: zz } }",
+            ),
+            (
+                "struct A { id: u8 } fn f(@id: u8) { A { id } }",
+                "struct A { zz: u8 } fn f(zz: u8) { A { zz } }",
+            ),
+            (
+                "struct A { id: u8 } impl A { fn f(@id: u8) { Self { id } } }",
+                "struct A { zz: u8 } impl A { fn f(zz: u8) { Self { zz } } }",
+            ),
+            (
+                "use E::V; enum E { V { id: u8 } } fn f(@id: u8) { V { id } }",
+                "use E::V; enum E { V { zz: u8 } } fn f(zz: u8) { V { zz } }",
+            ),
+            (
+                "struct A { id: u8 } type B = A; fn f(@id: u8) { B { id } }",
+                "struct A { zz: u8 } type B = A; fn f(zz: u8) { B { zz } }",
+            ),
+            ("fn f(@id: u8) { if a == A { id } }", "fn f(zz: u8) { if a == A { zz } }"),
+            ("fn f(@id: u8) -> A { id }", "fn f(zz: u8) -> A { zz }"),
+            (
+                "fn f(@id: u8) { match a { A { b } => { id } } }",
+                "fn f(zz: u8) { match a { A { b } => { zz } } }",
+            ),
+            ("impl A { fn @new() {} } #[helper(A::new)] struct B;", None),
+            ("trait T { fn @new(); } #[helper(T::new)] struct B;", None),
+            (
+                "struct A { @id: u8 } macro_rules! k { ($T:ident) => { $T { id: 1 } } }",
+                "struct A { zz: u8 } macro_rules! k { ($T:ident) => { $T { zz: 1 } } }",
+            ),
+            (
+                "macro_rules! s { ($n:ident) => { struct $n { @id: u8 } } } s!(F); fn f() { F { id: 1 }; }",
+                "macro_rules! s { ($n:ident) => { struct $n { zz: u8 } } } s!(F); fn f() { F { zz: 1 }; }",
+            ),
+            (
+                "mod a { macro_rules! @m {} pub(crate) use m; } use a::m;",
+                "mod a { macro_rules! zz {} pub(crate) use zz; } use a::zz;",
+            ),
+            (
+                "macro_rules! @m {} use crate::{b::{c}, m};",
+                "macro_rules! zz {} use crate::{b::{c}, zz};",
+            ),
+            (
+                "macro_rules! @m {} use crate::{b, b, b, b, b, b, b, b, b, b, b, b, b, b, b, b, b, b, b, b, b, b, b, b, b, b, b, b, b, b, b, b, b, b, b, b, b, b, b, b, b, b, b, b, b, b, b, b, b, b, b, b, b, b, b, b, b, b, b, b, b, b, b, b, b, b, b, b, b, b, b, b, b, b, b, b, b, b, b, b, m};",
+                "macro_rules! zz {} use crate::{b, b, b, b, b, b, b, b, b, b, b, b, b, b, b, b, b, b, b, b, b, b, b, b, b, b, b, b, b, b, b, b, b, b, b, b, b, b, b, b, b, b, b, b, b, b, b, b, b, b, b, b, b, b, b, b, b, b, b, b, b, b, b, b, b, b, b, b, b, b, b, b, b, b, b, b, b, b, b, b, zz};",
+            ),
+            (
+                "macro_rules! @m {} use super::m; use crate::{o::m};",
+                "macro_rules! zz {} use super::zz; use crate::{o::m};",
+            ),
+            (
+                "macro_rules! @m {} use crate::{o::{a, m}, o::a};",
+                "macro_rules! zz {} use crate::{o::{a, m}, o::a};",
+            ),
+            ("macro_rules! @m {} #[derive(m)] struct A;", None),
+            ("macro_rules! @m {} #[m] struct A;", None),
+            (
+                "macro_rules! t { ($($b:tt)*) => { struct $($b)* } } "
+                "macro_rules! s { ($n:ident $f:ident) => { t!($n { $f: u8 }); } } s!(F id); "
+                "fn f() { let @id = 1; o::F { id: id }; }",
+                None,
+            ),
+            (
+                "mod a { macro_rules! s { ($n:ident) => { struct $n { @id: u8 } } } s!(F); } fn f() { a::F { id: 1 }; }",
+                None,
+            ),
+            (
+                "mod a { macro_rules! s { ($n:ident) => { struct $n { @id: u8 } } } s!(F); } use a::F; fn f() { F { id: 1 }; }",
+                None,
+            ),
+            (
+                "use o::*; macro_rules! s { ($n:ident) => { struct $n { @id: u8 } } } fn f() { R { id: 1 }; }",
+                None,
+            ),
+            (
+                "macro_rules! s { ($n:ident $f:ident) => { struct $n { $f: u8 } } } s!(F k); fn f() { let @id = 1; o::R { id: id }; }",
+                None,
+            ),
+            (
+                "macro_rules! s { ($n:ident $f:ident) => { struct $n { $f: u8 } } } s!(F k); use o::R; fn f() { let @id = 1; R { id }; }",
+                None,
+            ),
+            (
+                "macro_rules! s { ($n:ident $f:ident) => { struct $n { a: [u8; 2], $f: u8 } } } s!(F k); fn f() { let @id = 1; o::R { id: id }; }",
+                None,
+            ),
+            (
+                "macro_rules! s { ($n:ident $f:ident) => { struct $n { $($f)* } } } s!(F k); fn f() { let @id = 1; o::R { id: id }; }",
+                None,
+            ),
+            (
+                "macro_rules! s { ($n:ident $f:ident) => { struct $n { a: $f } } } s!(F k); fn f() { let @id = 1; o::R { id: id }; }",
+                "macro_rules! s { ($n:ident $f:ident) => { struct $n { a: $f } } } s!(F k); fn f() { let zz = 1; o::R { id: zz }; }",
+            ),
+            (
+                "struct A { a: u8 } macro_rules! s { ($n:ident $f:ident) => { struct $n { $f: u8 } } } s!(F k); fn f() { let @id = 1; A { id: id }; }",
+                None,
+            ),
+            (
+                "macro_rules! s { ($n:ident $f:ident) => { struct $n { $f: u8 } } } s!(F id); "
+                "fn f(q: F) { let @id = 1; q.id; }",
+                None,
+            ),
+            (
+                "fn h() -> impl A + use<'x> { v } macro_rules! @m {} mod a { use crate::m; }",
+                "fn h() -> impl A + use<'x> { v } macro_rules! zz {} mod a { use crate::zz; }",
+            ),
+            (
+                "macro_rules! k { (use $a:ident) => { 1 } } macro_rules! @m {} mod a { use crate::m; }",
+                "macro_rules! k { (use $a:ident) => { 1 } } macro_rules! zz {} mod a { use crate::zz; }",
+            ),
+            ("mod a { macro_rules! @m {} pub(crate) use m; } use a as z; use z::m;", None),
+            (
+                "macro_rules! s { ($n:ident $f:ident) => { struct $n { $f: u8 } } } s!(F id); fn f() { let @id = 1; F { id: id }; }",
+                "macro_rules! s { ($n:ident $f:ident) => { struct $n { $f: u8 } } } s!(F zz); fn f() { let zz = 1; F { zz: zz }; }",
+            ),
+            (
+                "macro_rules! s { ($n:ident) => { struct $n { @id: u8 } } } fn f() { o::p::R { id: 1 }; }",
+                None,
+            ),
+            (
+                "use o::R; macro_rules! s { ($n:ident) => { struct $n { @id: u8 } } } fn f() { R { id: 1 }; }",
+                None,
+            ),
+            ("macro_rules! @m {} #[crate::m] struct A;", None),
+            ("macro_rules! @m {} struct A; impl A { fn m() {} } use m;", None),
+            (
+                "use o::R; struct A { id: u8 } fn f(r: R, @id: u8) { for R { id: x } in r {} }",
+                "use o::R; struct A { zz: u8 } fn f(r: R, zz: u8) { for R { id: x } in r {} }",
+            ),
+            (
+                "use o::R; struct A { id: u8 } fn f(@id: u8) -> R { let r = R::<u8> { id: id }; R { id: 1 } }",
+                "use o::R; struct A { zz: u8 } fn f(zz: u8) -> R { let r = R::<u8> { id: zz }; R { id: 1 } }",
+            ),
+            ("#[a(x)] #[b(y)] fn f(@x: u8) { x }", "#[a(x)] #[b(y)] fn f(zz: u8) { zz }"),
+        ],
+    )
+    def test_rename(self, text, expected):
+        assert self.renamed(text) == expected
+
+    @pytest.mark.parametrize("piece", ["x(", "#[ x ", "#[a(x)] x;"])
+    def test_time_grows_with_the_text(self, piece):
+        def best(count: int) -> float:
+            times = []
+            for i in range(3):
+                text = "let x = 1;" + piece * count + " " * i  # no text is asked twice
+                start = time.perf_counter()
+                prepare_rename(text, 0, 4)
+                times.append(time.perf_counter() - start)
+            return min(times)
+
+        assert min(best(2000) / best(500) for _ in range(2)) < 9
+
+    @pytest.mark.parametrize(
+        ("start", "piece"),
+        [
+            ("let id = 1; struct A { id: u8 }", "let a = T# { id: 1 };"),
+            ("let id = 1;", "struct T# { id: u8 } let a = T# { id: 1 };"),
+            ("let id = 1;", "enum T# { V# { id: u8 } } let a = V# { id: 1 };"),
+            ("macro_rules! id {} ", "mod a# {} use a#::id;"),
+            ("macro_rules! id {} ", "use crate::id;"),
+        ],
+    )
+    def test_many_types(self, start, piece):
+        at = start.index(" id") + 1
+
+        def seconds(count: int) -> float:
+            text = start + "".join(piece.replace("#", str(i)) for i in range(count))
+            begun = time.perf_counter()
+            assert prepare_rename(text, 0, at) is not None
+            return time.perf_counter() - begun
+
+        assert min(seconds(2000) / seconds(500) for _ in range(3)) < 9

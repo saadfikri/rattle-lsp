@@ -16,6 +16,7 @@ from __future__ import annotations
 
 import re
 from bisect import bisect_right
+from functools import cached_property, lru_cache
 from typing import NamedTuple
 
 from lsprotocol.types import Position, Range, TextEdit, WorkspaceEdit
@@ -85,6 +86,7 @@ class _Names:
         self.in_code = set(self._in_code())
         self.field_types = self._field_types()
         self.said: dict[str, bool] = {}
+        self.patterns: dict[tuple[int, int], bool] = {}
         self.aliases = self._find_aliases()
         self.variables: dict[tuple[str, tuple[int, int]], _Variable] = {}
         self._find_functions()
@@ -94,11 +96,14 @@ class _Names:
 
     def _in_code(self) -> list[int]:
         """Its offsets in code, but for attributes and for the `expr` of a macro's `$value:expr`."""
-        attributes = [m.span() for m in re.finditer(r"#!?\[[^\]]*\]", self.code)]
+        found = list(re.finditer(rf"(?<![\w']){self.word}(?!\w)", self.code))
+        last = self.code.rfind("]")
+        attributes = [m.span() for m in re.finditer(r"#!?\[[^\]]*\]", self.code[: last + 1])]
+        starts = [start for start, _ in attributes]
         return [
             m.start()
-            for m in re.finditer(rf"(?<![\w']){self.word}(?!\w)", self.code)
-            if not any(start <= m.start() < end for start, end in attributes)
+            for m in found
+            if not ((i := bisect_right(starts, m.start())) and m.start() < attributes[i - 1][1])
             and not (self.word == "r" and self.code.startswith("#", m.end()))  # `r#match`
             and not re.search(rf"\$\s*{_NAME}\s*:\s*$", self._before(m.start()))
         ]
@@ -146,6 +151,15 @@ class _Names:
         after = self.code[at + len(self.word) : at + len(self.word) + 200].lstrip()
         if before.endswith("macro_rules!") or re.match(r"!(?!=)", after):
             return ("macro", self.word)
+        if self._is_macro_in_use(at, after):
+            if self.owners or self.is_item:
+                raise _UnclearError  # the `use` may bring either
+            return ("macro", self.word)
+        literal = self._literal(at)
+        if literal is not None and not self._is_ours(literal):
+            if re.match(r":(?!:)", after):
+                return None  # the field of a type of another file
+            raise _UnclearError  # `X { word }`, which is that field and a variable
         if before.endswith("$"):
             return None  # what a macro is given is not the variable of that name
         if re.search(rf"\$\s*{_NAME}\s*::$", before):
@@ -157,10 +171,125 @@ class _Names:
         if before.endswith(".") and not before.endswith("..") and after.startswith(("(", "::")):
             return self._method(before[:-1].rstrip(), at)
         if before.endswith(".") and not before.endswith(".."):
-            return _FILE if self._is_our_field(before[:-1].rstrip(), at) else None
+            if self._is_our_field(before[:-1].rstrip(), at):
+                return _FILE
+            if self.makes_fields:
+                raise _UnclearError  # a macro may have given the type this field
+            return None
         if before.endswith("&") and self.word == "raw" and re.match(r"(?:const|mut)\b", after):
             return None
         return _FILE
+
+    def _is_macro_in_use(self, at: int, after: str) -> bool:
+        """Is this a macro of this file, in ``use word;`` or ``use crate::{.., word}``?"""
+        if after.startswith("::") or not self._says(rf"\bmacro_rules!\s*{self.word}\b"):
+            return False
+        path = self.uses.get(at)
+        if path is None:
+            return False
+        if not self.aliases.isdisjoint(path):
+            raise _UnclearError  # `use a as b; use b::word;`
+        return all(name in ("crate", "self", "super") or name in self.modules for name in path)
+
+    @cached_property
+    def modules(self) -> set[str]:
+        """The names of each ``mod x { .. }`` of this file."""
+        return set(re.findall(rf"\bmod\s+({_NAME})\s*\{{", self.code))
+
+    @cached_property
+    def uses(self) -> dict[int, list[str]]:
+        """The path before the word, wherever it stands in a ``use``."""
+        found = {}
+        # a `use` with no `;` of its own, as in `impl Fn() + use<'a>`, ends where the next begins
+        for use in re.finditer(r"\buse\b((?:(?!\buse\b)[^;])*);", self.code):
+            outer: list[list[str]] = []  # the path before each `{` that is still open
+            path: list[str] = []
+            for piece in re.finditer(rf"{_NAME}|[{{}},]", use[1]):
+                if piece[0] == "{":
+                    outer.append(path)
+                    path = list(path)
+                elif piece[0] == "}":
+                    path = outer.pop() if outer else []
+                elif piece[0] == ",":
+                    path = list(outer[-1]) if outer else []
+                else:
+                    if piece[0] == self.word:
+                        found[use.start(1) + piece.start()] = list(path)
+                    path.append(piece[0])
+        return found
+
+    def _literal(self, at: int) -> str | None:
+        """``X`` where the word is a field name in ``X { word: .. }`` or ``X { word }``."""
+        before = self._before(at).rstrip()
+        after = self.code[at + len(self.word) : at + len(self.word) + 200].lstrip()
+        opening = self.brackets.around(at)
+        if (
+            opening is None
+            or self.code[opening] != "{"
+            or before[-1:] not in ("{", ",")
+            or re.match(r":(?!:)|[,}]", after) is None
+        ):
+            return None
+        around = self.brackets.around(opening)
+        first = max(opening - 200, 0 if around is None else around + 1)
+        head = re.split(r"[;{}]|\blet\b", self.code[first:opening])[-1].rstrip()
+        if re.match(r"\s*in\b", self.code[self.brackets.close(opening) + 1 :][:200]):
+            head = re.sub(r"\bfor\b", " ", head)  # `for X { word: a } in`
+        # `if a == X {`, `fn f() -> X {` and `struct X {` begin no literal
+        words = r"if|while|match|in|fn|impl|trait|struct|enum|union|mod|for"
+        if re.search(rf"->|\b(?:{words})\b", head):
+            return None
+        name = re.search(rf"((?:{_NAME}\s*::\s*|\$\s*)?[A-Z]\w*)$", self._without_arguments(head))
+        return None if name is None else name[1]
+
+    def _is_ours(self, literal: str) -> bool:
+        """Is ``X`` or ``E::V`` a type or a variant of this file, or another name of one?
+
+        A type that a macro makes is one of this file. By a path or a ``use`` it can't be told from
+        the type of another file.
+        """
+        known = literal.startswith("$") or not self.literals.isdisjoint(re.findall(_NAME, literal))
+        if known and self.field_types:
+            return True
+        if not (self.makes_fields or self.makes_types):
+            return False
+        if known or "::" in literal or not self.imported.isdisjoint((literal, "*")):
+            raise _UnclearError
+        return True
+
+    @cached_property
+    def makes_fields(self) -> bool:
+        """Does a macro of this file name the fields of a type, as in ``struct A { $f: u8 }``?"""
+        # `$f: u8`, and `$body` or `$($body)*`, which may hold any field
+        field = re.compile(rf"\$\s*{_NAME}\s*:(?!:)|[{{,(]\s*\$\s*{_NAME}\s*[),}}]")
+        if self._says(r"\b(?:struct|enum|union)\s+\$\s*\("):
+            return True  # `struct $($all)*`
+        return any(
+            field.search(self.code, opening, self.brackets.close(opening) + 1)
+            for _, opening in self._bodies("struct|enum|union")
+        )
+
+    @cached_property
+    def makes_types(self) -> bool:
+        """Does a macro of this file name a type that has a field of this name?"""
+        named = re.findall(rf"\b(?:struct|enum|union)\s+\$\s*({_NAME})", self.code)
+        return not self.field_types.isdisjoint(named)
+
+    @cached_property
+    def imported(self) -> set[str]:
+        """Each name in a ``use``, and ``*``."""
+        found = re.findall(r"\buse\b((?:(?!\buse\b)[^;])*);", self.code)
+        return {name for use in found for name in re.findall(rf"{_NAME}|\*", use)}
+
+    @cached_property
+    def literals(self) -> set[str]:
+        """What ``X { .. }`` of this file may begin with: its types, their variants and aliases."""
+        found = {"Self", *self.aliases}
+        found.update(re.findall(rf"\b(?:struct|enum|union)\s+({_NAME})", self.code))
+        variant = re.compile(rf"(?<![\w:])({_NAME})\s*\{{")
+        for _, opening in self._bodies("enum"):
+            found.update(variant.findall(self.code, opening + 1, self.brackets.close(opening)))
+        return found
 
     def is_same(self, at: int, owner: Owner) -> bool:
         if at not in self.in_code:
@@ -324,19 +453,34 @@ class _Names:
         if re.search(r"\bfor\s*(?:&\s*)?(?:mut\s+)?$", self._before(start)):
             return True
         opening = self.brackets.around(start)
+        passed, bound = [], False
         while opening is not None and opening >= first:
-            if code[opening] == "[" and re.search(
-                r"[\w)\]](?<!\blet)(?<!\bfor)$", self._before(opening).rstrip()
-            ):
-                return False  # an index
-            close = self.brackets.close(opening) + 1
-            tail = code[close : close + 200].lstrip()
-            if re.match(r"=(?!=)|\|(?!\|)", tail):
-                return True
-            if code[opening] != "{" and re.match(r":(?!:)|in\b|if\b", tail):
-                return True
+            if (opening, first) in self.patterns:
+                bound = self.patterns[opening, first]
+                break
+            passed.append((opening, first))
+            says = self._is_pattern(opening)
+            if says is not None:
+                bound = says
+                break
             opening = self.brackets.around(opening)
-        return False
+        self.patterns.update(dict.fromkeys(passed, bound))
+        return bound
+
+    def _is_pattern(self, opening: int) -> bool | None:
+        """Do the brackets at *opening* hold a pattern? None if those around them have to say it."""
+        code = self.code
+        if code[opening] == "[" and re.search(
+            r"[\w)\]](?<!\blet)(?<!\bfor)$", self._before(opening).rstrip()
+        ):
+            return False  # an index
+        close = self.brackets.close(opening) + 1
+        tail = code[close : close + 200].lstrip()
+        if re.match(r"=(?!=)|\|(?!\|)", tail):
+            return True
+        if code[opening] != "{" and re.match(r":(?!:)|in\b|if\b", tail):
+            return True
+        return None
 
     def _is_our_field(self, receiver: str, at: int) -> bool:
         """Is ``receiver.word`` a field that this file declares?
@@ -414,14 +558,19 @@ class _Names:
         """Does this file define the word as what *owner* says?"""
         kind, name = owner
         if kind == "macro":
-            return self._says(rf"\bmacro_rules!\s*{self.word}\b")
+            named = rf"#!?\[\s*(?:{_NAME}\s*::\s*)*{self.word}\b"  # `#[word]`
+            return (
+                self._says(rf"\bmacro_rules!\s*{self.word}\b")
+                and not self._says(named)
+                and not self._is_in_attribute()
+            )
         if any(name in self.aliases for _, name in self.owners):
             return False  # `impl Q for A` after `use T as Q`: which trait that is, is not read
         if kind == "trait":
-            return self._says(rf"\btrait\s+{name}\b")
+            return self._says(rf"\btrait\s+{name}\b") and not self._is_in_attribute()
         if kind == "type":
-            return True
-        if self._is_item() or self.is_variant:
+            return not self._is_in_attribute()
+        if self.is_item or self.is_variant:
             return not self._is_in_attribute()
         if self.word[0].isupper() or self._is_imported():
             return False
@@ -431,7 +580,8 @@ class _Names:
             rf"\b(?:let|mut|ref)\s+{self.word}\b"
         )
 
-    def _is_item(self) -> bool:
+    @cached_property
+    def is_item(self) -> bool:
         """Is the word the name of an item outside ``impl`` and ``trait``, or a type parameter?"""
         named = rf"(?<!')\b(?:fn|struct|enum|union|trait)\s+({self.word})\b"
         valued = rf"(?<!['*])\b(?:type|const|static)\s+(?:mut\s+)?({self.word})\s*[:=;<]"
@@ -509,6 +659,11 @@ def _can_be_a_name(word: str) -> bool:
     return word not in _RESERVED and vector is None and re.fullmatch(_NAME, word) is not None
 
 
+@lru_cache(maxsize=2)  # an editor asks for the same name again while the cursor is on it
+def names_of(text: str, word: str) -> _Names:
+    return _Names(text, word)
+
+
 def _same_name(
     text: str, line: int, character: int
 ) -> tuple[str, int, list[tuple[int, int]]] | None:
@@ -525,7 +680,7 @@ def _same_name(
     word = text[cursor:end]
     if not _can_be_a_name(word):
         return None
-    names = _Names(text, word)
+    names = names_of(text, word)
     places = names.places()
     if cursor not in places:
         return None

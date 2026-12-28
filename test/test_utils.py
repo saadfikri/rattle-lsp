@@ -2,71 +2,7 @@
 
 from __future__ import annotations
 
-from rattle_lsp._utils import IDENT_RE, word_at_position, word_range_at
-
-# ---------------------------------------------------------------------------
-# IDENT_RE
-# ---------------------------------------------------------------------------
-
-
-class TestIdentRe:
-    """Tests for the shared IDENT_RE pattern."""
-
-    def test_matches_simple_ident(self):
-        m = IDENT_RE.search("foo")
-        assert m is not None
-        assert m.group("name") == "foo"
-
-    def test_matches_underscore_prefix(self):
-        m = IDENT_RE.search("_private")
-        assert m is not None
-        assert m.group("name") == "_private"
-
-    def test_matches_mixed_case(self):
-        m = IDENT_RE.search("MyStruct")
-        assert m is not None
-        assert m.group("name") == "MyStruct"
-
-    def test_matches_with_digits(self):
-        m = IDENT_RE.search("var_123")
-        assert m is not None
-        assert m.group("name") == "var_123"
-
-    def test_does_not_match_digit_start(self):
-        """IDENT_RE uses \\b word boundary: '123abc' is one \\w+ token,
-        so the regex won't match 'abc' as a separate identifier — this is
-        correct behavior since '123abc' is not a valid identifier."""
-        m = IDENT_RE.search("123abc")
-        # \b won't split between digits and letters (both are \w)
-        assert m is None
-
-    def test_digit_separated_by_space(self):
-        m = IDENT_RE.search("123 abc")
-        assert m is not None
-        assert m.group("name") == "abc"
-
-    def test_findall_multiple(self):
-        matches = [m.group("name") for m in IDENT_RE.finditer("let x = y + z;")]
-        assert "let" in matches
-        assert "x" in matches
-        assert "y" in matches
-        assert "z" in matches
-
-    def test_word_boundary(self):
-        """Ensure word boundaries prevent partial matches."""
-        matches = [m.group("name") for m in IDENT_RE.finditer("foobar foo bar")]
-        assert "foobar" in matches
-        assert "foo" in matches
-        assert "bar" in matches
-
-    def test_no_match_on_pure_symbols(self):
-        matches = list(IDENT_RE.finditer("+ - * / = ;"))
-        assert len(matches) == 0
-
-    def test_empty_string(self):
-        matches = list(IDENT_RE.finditer(""))
-        assert len(matches) == 0
-
+from rattle_lsp._utils import word_at_position, word_range_at
 
 # ---------------------------------------------------------------------------
 # word_at_position

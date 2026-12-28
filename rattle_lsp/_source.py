@@ -8,8 +8,11 @@ from __future__ import annotations
 import re
 from bisect import bisect_left, bisect_right
 from dataclasses import dataclass
+from functools import lru_cache
 
 _RAW_STRING_RE = re.compile(r'r(#*)"')
+# Where a string, a char literal or a comment may begin
+_ZONE_RE = re.compile(r"""//|/\*|--|\{-|'|"|r#*\"""")
 _CHAR_RE = re.compile(r"'(?:\\(?:x[0-9A-Fa-f]{2}|u\{[0-9A-Fa-f_]+\}|.)|[^'\\\r\n])'")
 _ITEM_RE = re.compile(r"\b(impl|trait)\b")
 # What stands before the `{` of a contract: `requires {`, `ensures* {`, `ghost name = {`
@@ -68,7 +71,11 @@ def is_comment(text: str, start: int) -> bool:
     return text[start] not in "'b"
 
 
-def zones(text: str) -> tuple[list[tuple[int, int]], list[tuple[int, int]]]:
+Spans = tuple[tuple[int, int], ...]
+
+
+@lru_cache(maxsize=4)  # an editor asks several things of one text
+def zones(text: str) -> tuple[Spans, Spans]:
     """The spans of *text* that are string literals, and those that are comments or char literals.
 
     Besides ``//`` and ``/* */`` this knows the comments of AnTT, ``-- `` and ``{- -}``, which stand
@@ -77,7 +84,8 @@ def zones(text: str) -> tuple[list[tuple[int, int]], list[tuple[int, int]]]:
     strings: list[tuple[int, int]] = []
     others: list[tuple[int, int]] = []
     i, n = 0, len(text)
-    while i < n:
+    while m := _ZONE_RE.search(text, i):
+        i = m.start()
         ch = text[i]
         before = text[i - 1] if i else "\n"
         end = i
@@ -115,16 +123,17 @@ def zones(text: str) -> tuple[list[tuple[int, int]], list[tuple[int, int]]]:
             i = end
             continue
         i += 1
-    return strings, others
+    return tuple(strings), tuple(others)
 
 
+@lru_cache(maxsize=4)
 def code_only(text: str) -> str:
     """*text* with every string, char literal and comment blanked, so that offsets stay the same."""
-    chars = list(text)
-    for spans in zones(text):
-        for start, end in spans:
-            chars[start:end] = [c if c in "\r\n" else " " for c in chars[start:end]]
-    return "".join(chars)
+    pieces, last = [], 0
+    for start, end in sorted(zones(text)[0] + zones(text)[1]):
+        pieces += [text[last:start], re.sub(r"[^\r\n]", " ", text[start:end])]
+        last = end
+    return "".join([*pieces, text[last:]])
 
 
 @dataclass(frozen=True)
