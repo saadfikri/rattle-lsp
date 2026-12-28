@@ -75,7 +75,7 @@ from rattle_lsp._utils import word_at_position
 from rattle_lsp._version import __version__
 from rattle_lsp.actions import get_code_actions
 from rattle_lsp.completion import get_completion_items
-from rattle_lsp.definition import get_definition
+from rattle_lsp.definition import get_definitions
 from rattle_lsp.diagnostics import parse_rattle_errors
 from rattle_lsp.folding import get_folding_ranges
 from rattle_lsp.formatting import format_document
@@ -359,11 +359,11 @@ def code_action(ls: LanguageServer, params: CodeActionParams) -> list[CodeAction
 
 
 @server.feature(TEXT_DOCUMENT_DEFINITION)
-def definition(ls: LanguageServer, params: DefinitionParams) -> Location | None:
+def definition(ls: LanguageServer, params: DefinitionParams) -> list[Location]:
     """Go to the definition of the symbol under the cursor."""
     uri = params.text_document.uri
     text = _get_text(ls, uri)
-    return get_definition(text, uri, params.position.line, params.position.character)
+    return get_definitions(text, uri, params.position.line, params.position.character)
 
 
 # ---------------------------------------------------------------------------

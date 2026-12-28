@@ -8,7 +8,7 @@ from lsprotocol.types import Position
 
 from rattle_lsp._utils import word_at_position, word_range_at
 from rattle_lsp.completion import get_completion_items
-from rattle_lsp.definition import _build_index, get_definition
+from rattle_lsp.definition import _build_index, get_definitions
 from rattle_lsp.folding import get_folding_ranges
 from rattle_lsp.highlight import get_document_highlights
 from rattle_lsp.references import get_references
@@ -54,9 +54,9 @@ class TestUnicodeRobustness:
         assert isinstance(result, list)
 
     def test_definition_unicode(self):
-        result = get_definition(self.UNICODE_SRC, URI, 3, 11)
+        result = get_definitions(self.UNICODE_SRC, URI, 3, 11)
         # "name" should be found as a parameter
-        assert result is None or hasattr(result, "range")
+        assert len(result) == 1
 
     def test_references_unicode(self):
         result = get_references(self.UNICODE_SRC, URI, 0, 9)  # "name"
@@ -123,8 +123,8 @@ class TestLargeFileRobustness:
         # Find the line with "func_499"
         for i, line in enumerate(lines):
             if "fn func_499" in line:
-                result = get_definition(self.SRC, URI, i, 3)
-                assert result is not None
+                result = get_definitions(self.SRC, URI, i, 3)
+                assert [place.range.start.line for place in result] == [i]
                 break
 
     def test_references_large_file(self):
@@ -192,7 +192,7 @@ class TestEdgeCases:
         assert encode_tokens("") == []
         assert get_document_highlights("", 0, 0) == []
         assert get_references("", URI, 0, 0) == []
-        assert get_definition("", URI, 0, 0) is None
+        assert get_definitions("", URI, 0, 0) == []
         assert prepare_rename("", 0, 0) is None
         assert get_rename_edits("", URI, 0, 0, "foo") is None
         assert word_at_position("", 0, 0) is None

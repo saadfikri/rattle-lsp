@@ -4,7 +4,7 @@ from __future__ import annotations
 
 from lsprotocol.types import SymbolKind
 
-from rattle_lsp.symbols import _find_block_end, get_document_symbols
+from rattle_lsp.symbols import get_document_symbols
 
 # ---------------------------------------------------------------------------
 # Basic symbols
@@ -147,20 +147,13 @@ class TestRanges:
         assert rng.end.line == 2  # closing brace on line 2
 
 
-# ---------------------------------------------------------------------------
-# _find_block_end helper
-# ---------------------------------------------------------------------------
-
-
-class TestFindBlockEnd:
-    def test_simple_block(self):
-        lines = ["fn main() {", "    x", "}"]
-        assert _find_block_end(lines, 0) == 2
+class TestWhereABlockEnds:
+    """What the tests of a helper that is gone said, asked of the outline."""
 
     def test_nested_blocks(self):
-        lines = ["fn main() {", "    if true {", "    }", "}"]
-        assert _find_block_end(lines, 0) == 3
+        (f,) = get_document_symbols("fn main() {\n    if true {\n    }\n}")
+        assert f.range.end.line == 3
 
-    def test_no_brace_returns_last_line(self):
-        lines = ["fn main()", "    x"]
-        assert _find_block_end(lines, 0) == 1
+    def test_no_brace_goes_to_the_last_line(self):
+        (f,) = get_document_symbols("fn main()\n    x")
+        assert f.range.end.line == 1

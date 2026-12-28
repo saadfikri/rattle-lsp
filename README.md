@@ -15,7 +15,7 @@ Language Server Protocol (LSP) implementation for the [Rattle](https://github.co
 | **Signature Help** | Function parameter hints at call sites with active-parameter tracking |
 | **Document Formatting** | Runs `cargo rattle fmt --stdin`; changes nothing where `cargo-rattle` or its formatter is missing (`RATTLE_COMPILER` names the compiler package that has it) |
 | **Code Actions** | Quick-fixes: add `requires`/`ensures` clauses, make variable mutable, add type annotations |
-| **Go to Definition** | Jump to `fn`, `struct`, `trait`, `let` declarations within a file |
+| **Go to Definition** | Jump to items, members, fields, variables and parameters within a file; for a member, offers each candidate where the text does not say the type |
 | **Find References** | Locate all usages of a symbol within a file |
 | **Rename** | Rename variables, functions, types and members in one file; refused where the text does not tell what a call means |
 | **Prepare Rename** | Validates symbol can be renamed before showing rename UI |

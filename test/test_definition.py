@@ -5,7 +5,7 @@ from __future__ import annotations
 from rattle_lsp._utils import word_at_position
 from rattle_lsp.definition import (
     _build_index,
-    get_definition,
+    get_definitions,
 )
 
 URI = "file:///test.rt"
@@ -74,47 +74,47 @@ class TestBuildIndex:
 
 
 # ---------------------------------------------------------------------------
-# get_definition
+# get_definitions
 # ---------------------------------------------------------------------------
 
 
 class TestGetDefinition:
     def test_find_function_definition(self):
         src = "fn foo() {}\nfoo()"
-        result = get_definition(src, URI, 1, 0)
-        assert result is not None
-        assert result.range.start.line == 0
+        result = get_definitions(src, URI, 1, 0)
+        assert len(result) == 1
+        assert result[0].range.start.line == 0
 
     def test_find_let_definition(self):
         src = "let x = 42;\nlet y = x;"
-        result = get_definition(src, URI, 1, 8)
-        assert result is not None
-        assert result.range.start.line == 0
+        result = get_definitions(src, URI, 1, 8)
+        assert len(result) == 1
+        assert result[0].range.start.line == 0
 
     def test_returns_none_for_unknown(self):
         src = "let x = 42;"
-        result = get_definition(src, URI, 0, 10)
-        assert result is None
+        result = get_definitions(src, URI, 0, 10)
+        assert result == []
 
     def test_definition_uri_matches(self):
         src = "fn foo() {}\nfoo()"
-        result = get_definition(src, URI, 1, 0)
-        assert result is not None
-        assert result.uri == URI
+        result = get_definitions(src, URI, 1, 0)
+        assert len(result) == 1
+        assert result[0].uri == URI
 
     def test_definition_range_covers_name(self):
         src = "fn hello() {}\nhello()"
-        result = get_definition(src, URI, 1, 0)
-        assert result is not None
-        assert result.range.start.character == 3  # after "fn "
-        assert result.range.end.character == 8  # 3 + len("hello")
+        result = get_definitions(src, URI, 1, 0)
+        assert len(result) == 1
+        assert result[0].range.start.character == 3  # after "fn "
+        assert result[0].range.end.character == 8  # 3 + len("hello")
 
     def test_cursor_on_definition_itself(self):
         # When cursor is on the definition, should still return a location
         src = "fn main() {}"
-        result = get_definition(src, URI, 0, 3)
-        assert result is not None
+        result = get_definitions(src, URI, 0, 3)
+        assert len(result) == 1
 
     def test_empty_source(self):
-        result = get_definition("", URI, 0, 0)
-        assert result is None
+        result = get_definitions("", URI, 0, 0)
+        assert result == []

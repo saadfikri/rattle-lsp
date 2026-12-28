@@ -12,6 +12,19 @@ from dataclasses import dataclass
 _RAW_STRING_RE = re.compile(r'r(#*)"')
 _CHAR_RE = re.compile(r"'(?:\\(?:x[0-9A-Fa-f]{2}|u\{[0-9A-Fa-f_]+\}|.)|[^'\\\r\n])'")
 _ITEM_RE = re.compile(r"\b(impl|trait)\b")
+# What stands before the `{` of a contract: `requires {`, `ensures* {`, `ghost name = {`
+_CLAUSE_RE = re.compile(
+    r"(?<!:)(?<!: )(?<!\+ )(?<!\bfor )(?<!-> )"
+    r"\b(?:requires|ensures|ghost|total_if|panics_only_if|always|canceled|spec|invariant)\b"
+    r"\*?\s*(?:[A-Za-z_]\w*\s*)?[=:]?\s*$"
+    r"|\bfor\s*$"  # the `for "x86-64-v3" {` of an `asm fn`, whose string is blanked
+)
+# A bracket, a `;`, or the end of a line before one that begins an item
+_STATEMENT_RE = re.compile(
+    r"[(\[{;})\]]"
+    r"|(?:\r\n|\r|\n)[ \t]*(?:(?:pub|struct|enum|trait|mod|use|let)\b"
+    r"|(?:fn|const|type|static)\s+\w)"
+)
 _MEMBER_RE = re.compile(
     r"\b(?:fn\s+(?P<fn>[A-Za-z_]\w*)|(?:const|type)\s+(?P<other>[A-Za-z_]\w*)\s*[:=;<])"
 )
@@ -48,6 +61,11 @@ def _string_end(text: str, start: int) -> int:
 
 def _is_word(ch: str) -> bool:
     return ch.isalnum() or ch == "_"
+
+
+def is_comment(text: str, start: int) -> bool:
+    """Is what :func:`zones` found at *start* a comment, and no char literal?"""
+    return text[start] not in "'b"
 
 
 def zones(text: str) -> tuple[list[tuple[int, int]], list[tuple[int, int]]]:
@@ -135,6 +153,7 @@ class Brackets:
         self._close: dict[int, int] = {}
         self._parent: list[int | None] = []
         self._at: list[int] = []
+        self._stops: dict[int, int] = {}  # what `_stop` finds from each bracket that it passed
         stack: list[int] = []
         for m in re.finditer(r"[()\[\]{}]", code):
             if m[0] in "([{":
@@ -155,13 +174,47 @@ class Brackets:
 
     def body(self, code: str, start: int) -> int | None:
         """The ``{`` of the item whose header goes on at *start*; None if it ends without one."""
+        stop = self._stop(code, start)
+        return stop if code[stop : stop + 1] == "{" else None
+
+    def _stop(self, code: str, start: int) -> int:
+        """The first ``{`` or ``;`` from *start* on, or the bracket that ends what *start* is in."""
+        passed, stop = [], self._end
         while m := re.compile(r"[(\[{;})\]]").search(code, start):
-            if m[0] == "{":
-                return m.start()
-            if m[0] not in "([":
-                return None
+            if m[0] not in "([" or m.start() in self._stops:
+                stop = self._stops.get(m.start(), m.start())
+                break
+            passed.append(m.start())
             start = self.close(m.start()) + 1
-        return None
+        self._stops.update(dict.fromkeys(passed, stop))
+        return stop
+
+    def item_end(self, code: str, start: int) -> int:
+        """The offset after the item whose header goes on at *start*.
+
+        The braces of a contract, as in ``requires { .. } ensures name { .. }``, are not its body.
+        """
+        while True:
+            stop = self._stop(code, start)
+            if code[stop : stop + 1] != "{":
+                return stop + 1 if code[stop : stop + 1] == ";" else stop
+            end = min(self.close(stop) + 1, self._end)
+            if _CLAUSE_RE.search(code, max(start, stop - 200), stop) is None:
+                return end
+            start = end
+
+    def statement_end(self, code: str, start: int) -> int:
+        """The offset after the ``;`` that ends the ``const`` or ``type`` that *start* is in.
+
+        Where that is not typed yet, it ends before the next line that begins an item.
+        """
+        while m := _STATEMENT_RE.search(code, start):
+            if m[0] == ";":
+                return m.end()
+            if m[0] not in "([{":
+                return m.start()
+            start = self.close(m.start()) + 1
+        return self._end
 
 
 def _drop_generics(header: str) -> str:
@@ -255,6 +308,8 @@ class Lines:
     def __init__(self, text: str) -> None:
         self._text = text
         self._starts = [0, *(m.end() for m in re.finditer(r"\r\n|\r|\n", text))]
+        # the characters that are two units long
+        self._wide = [m.start() for m in re.finditer("[\U00010000-\U0010ffff]", text)]
 
     def offset(self, line: int, column: int) -> int | None:
         """The offset of a position, or of its line's end if that is shorter; None past the text."""
@@ -268,7 +323,35 @@ class Lines:
 
     def position(self, offset: int) -> tuple[int, int]:
         line = bisect_right(self._starts, offset) - 1
-        return line, _units(self._text[self._starts[line] : offset])
+        start = self._starts[line]
+        wide = bisect_left(self._wide, offset) - bisect_left(self._wide, start)
+        return line, offset - start + wide
+
+    def starting(self, line: int) -> int:
+        """The offset where *line* starts."""
+        return self._starts[line]
+
+    def __len__(self) -> int:
+        return len(self._starts)
+
+
+def spans_by_line(text: str, lines: Lines, start: int, end: int) -> list[tuple[int, int, int]]:
+    """The line, the column and the length of each piece of a span that may cover several lines."""
+    found = []
+    for piece in re.finditer(r"[^\r\n]+", text[start:end]):
+        line, column = lines.position(start + piece.start())
+        found.append((line, column, _units(piece[0])))
+    return found
+
+
+def word_at(text: str, at: int) -> tuple[int, int]:
+    """Where the word at *at* begins and ends; *at* can also be just past it."""
+    start = end = at
+    while start > 0 and _is_word(text[start - 1]):
+        start -= 1
+    while end < len(text) and _is_word(text[end]):
+        end += 1
+    return start, end
 
 
 def _units(text: str) -> int:

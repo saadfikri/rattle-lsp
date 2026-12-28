@@ -4,6 +4,8 @@ from __future__ import annotations
 
 import re
 
+from rattle_lsp._source import Lines, code_only, is_comment, spans_by_line, zones
+
 # ---------------------------------------------------------------------------
 # Token type legend (order matters — indices used in LSP protocol)
 # ---------------------------------------------------------------------------
@@ -104,13 +106,10 @@ _TYPES = frozenset(
     }
 )
 
-# Token regex: match in priority order
+# What is a token in code, once strings and comments are blanked
 _TOKEN_RE = re.compile(
-    r"(?P<comment>//[^\n]*)"
-    r"|(?P<string>\"(?:[^\"\\]|\\.)*\")"
-    r"|(?P<number>\b\d[\d_]*(?:\.\d[\d_]*)?\b)"
+    r"(?P<number>\b\d[\d_]*(?:\.\d[\d_]*)?\b)"
     r"|(?P<ident>\b[A-Za-z_][A-Za-z0-9_]*\b)"
-    r"|(?P<operator>[+\-*/%=!<>&|^~?]+)"
 )
 
 # Detect function definitions: fn <name>
@@ -135,38 +134,29 @@ def encode_tokens(text: str) -> list[int]:
     Returns a flat list of integers: for each token, 5 values:
     ``[deltaLine, deltaStartChar, length, tokenType, tokenModifiers]``
     """
-    lines = text.splitlines()
+    lines = Lines(text)
+    code = code_only(text)
     raw_tokens: list[tuple[int, int, int, int, int]] = []
 
-    # First pass: find function definition names
-    fn_defs: set[tuple[int, int]] = set()
-    for i, line in enumerate(lines):
-        for m in _FN_DEF_RE.finditer(line):
-            fn_defs.add((i, m.start(1)))
+    # A token of the protocol stays on its line, so a comment or a string gives one for each
+    strings, others = zones(text)
+    for start, end in strings:
+        raw_tokens += [(*span, 6, 0) for span in spans_by_line(text, lines, start, end)]
+    for start, end in others:
+        kind = 7 if is_comment(text, start) else 6
+        raw_tokens += [(*span, kind, 0) for span in spans_by_line(text, lines, start, end)]
 
-    # Second pass: tokenize
-    for i, line in enumerate(lines):
-        for m in _TOKEN_RE.finditer(line):
-            start = m.start()
-            length = m.end() - m.start()
-
-            if m.group("comment") is not None:
-                raw_tokens.append((i, start, length, 7, 0))  # comment
-            elif m.group("string") is not None:
-                raw_tokens.append((i, start, length, 6, 0))  # string
-            elif m.group("number") is not None:
-                raw_tokens.append((i, start, length, 5, 0))  # number
-            elif m.group("ident") is not None:
-                word = m.group("ident")
-                # Check if this is a function definition name
-                if (i, start) in fn_defs:
-                    # function + declaration + definition
-                    raw_tokens.append((i, start, length, 2, 0b011))
-                else:
-                    token_type = _classify_ident(word)
-                    if token_type is not None:
-                        raw_tokens.append((i, start, length, token_type, 0))
-            # Skip operators for now — they don't add much value
+    fn_defs = {m.start(1) for m in _FN_DEF_RE.finditer(code)}
+    for m in _TOKEN_RE.finditer(code):
+        if m["number"] is not None:
+            token_type: int | None = 5
+        elif m.start() in fn_defs:
+            token_type = 2
+        else:
+            token_type = _classify_ident(m[0])
+        if token_type is not None:
+            modifiers = 0b011 if token_type == 2 else 0  # declaration + definition
+            raw_tokens.append((*lines.position(m.start()), len(m[0]), token_type, modifiers))
 
     # Sort by position
     raw_tokens.sort(key=lambda t: (t[0], t[1]))

@@ -4,7 +4,8 @@ from __future__ import annotations
 
 from lsprotocol.types import Location, Position, Range
 
-from rattle_lsp._utils import IDENT_RE, word_at_position
+from rattle_lsp._source import Lines, word_at
+from rattle_lsp._utils import IDENT_RE
 from rattle_lsp.definition import _build_index
 
 
@@ -20,32 +21,31 @@ def get_references(
     When *include_declaration* is False, declaration sites (fn, struct,
     let bindings, etc.) are excluded from the results.
     """
-    word = word_at_position(text, line, character)
-    if word is None:
+    lines = Lines(text)
+    cursor = lines.offset(line, character)
+    if cursor is None:
         return []
+    start, end = word_at(text, cursor)
+    word = text[start:end]
 
-    # Build a set of declaration positions to exclude if needed
-    decl_positions: set[tuple[int, int]] = set()
+    # The declarations to leave out
+    declared: set[tuple[int, int]] = set()
     if not include_declaration:
-        index = _build_index(text)
-        for def_line, def_col in index.get(word, []):
-            decl_positions.add((def_line, def_col))
+        declared = set(_build_index(text).get(word, []))
 
     locations: list[Location] = []
-    for i, src_line in enumerate(text.splitlines()):
-        for m in IDENT_RE.finditer(src_line):
-            if m.group("name") == word:
-                start_col = m.start("name")
-                if not include_declaration and (i, start_col) in decl_positions:
-                    continue
-                locations.append(
-                    Location(
-                        uri=uri,
-                        range=Range(
-                            start=Position(line=i, character=start_col),
-                            end=Position(line=i, character=start_col + len(word)),
-                        ),
-                    )
+    for m in IDENT_RE.finditer(text):
+        place = lines.position(m.start())
+        if m["name"] == word and place not in declared:
+            row, column = place
+            locations.append(
+                Location(
+                    uri=uri,
+                    range=Range(
+                        start=Position(line=row, character=column),
+                        end=Position(line=row, character=column + len(word)),
+                    ),
                 )
+            )
 
     return locations

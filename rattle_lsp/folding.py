@@ -2,7 +2,13 @@
 
 from __future__ import annotations
 
+import re
+
 from lsprotocol.types import FoldingRange, FoldingRangeKind
+
+from rattle_lsp._source import Brackets, Lines, code_only, zones
+
+_USE_RE = re.compile(r"^[ \t]*use ", re.MULTILINE)
 
 
 def get_folding_ranges(text: str) -> list[FoldingRange]:
@@ -12,81 +18,36 @@ def get_folding_ranges(text: str) -> list[FoldingRange]:
     - Brace-delimited blocks ``{ ... }``
     - Consecutive single-line comment runs ``// ...``
     - Import groups ``use ...;``
+
+    What a string or a comment says is none of these.
     """
-    lines = text.splitlines()
     ranges: list[FoldingRange] = []
-
-    # --- Brace blocks ---
-    # Track opening braces with a stack
-    brace_stack: list[int] = []
-    for i, line in enumerate(lines):
-        for ch in line:
-            if ch == "{":
-                brace_stack.append(i)
-            elif ch == "}" and brace_stack:
-                start = brace_stack.pop()
-                if i > start:
-                    ranges.append(
-                        FoldingRange(
-                            start_line=start,
-                            end_line=i,
-                            kind=FoldingRangeKind.Region,
-                        )
-                    )
-
-    # --- Comment blocks ---
-    comment_start: int | None = None
-    for i, line in enumerate(lines):
-        stripped = line.strip()
-        if stripped.startswith("//"):
-            if comment_start is None:
-                comment_start = i
-        else:
-            if comment_start is not None and i - 1 > comment_start:
-                ranges.append(
-                    FoldingRange(
-                        start_line=comment_start,
-                        end_line=i - 1,
-                        kind=FoldingRangeKind.Comment,
-                    )
-                )
-            comment_start = None
-
-    # Flush trailing comment block
-    if comment_start is not None and len(lines) - 1 > comment_start:
-        ranges.append(
-            FoldingRange(
-                start_line=comment_start,
-                end_line=len(lines) - 1,
-                kind=FoldingRangeKind.Comment,
+    code = code_only(text)
+    brackets = Brackets(code)
+    lines = Lines(text)
+    for m in re.finditer("{", code):
+        close = brackets.close(m.start())
+        start, end = lines.position(m.start())[0], lines.position(close)[0]
+        if close < len(code) and end > start:
+            ranges.append(
+                FoldingRange(start_line=start, end_line=end, kind=FoldingRangeKind.Region)
             )
-        )
 
-    # --- Import groups ---
-    import_start: int | None = None
-    for i, line in enumerate(lines):
-        stripped = line.strip()
-        if stripped.startswith("use "):
-            if import_start is None:
-                import_start = i
-        else:
-            if import_start is not None and i - 1 > import_start:
-                ranges.append(
-                    FoldingRange(
-                        start_line=import_start,
-                        end_line=i - 1,
-                        kind=FoldingRangeKind.Imports,
-                    )
-                )
-            import_start = None
-
-    if import_start is not None and len(lines) - 1 > import_start:
-        ranges.append(
-            FoldingRange(
-                start_line=import_start,
-                end_line=len(lines) - 1,
-                kind=FoldingRangeKind.Imports,
-            )
-        )
+    comments = set()
+    for start, _ in zones(text)[1]:
+        line = lines.position(start)[0]
+        if text.startswith("//", start) and not text[lines.starting(line) : start].strip():
+            comments.add(line)
+    imports = {lines.position(m.end())[0] for m in _USE_RE.finditer(code)}
+    for found, kind in (
+        (comments, FoldingRangeKind.Comment),
+        (imports, FoldingRangeKind.Imports),
+    ):
+        for start in sorted(found):
+            if start - 1 not in found and start + 1 in found:
+                end = start + 1
+                while end + 1 in found:
+                    end += 1
+                ranges.append(FoldingRange(start_line=start, end_line=end, kind=kind))
 
     return ranges

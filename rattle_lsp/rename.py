@@ -20,7 +20,7 @@ from typing import NamedTuple
 
 from lsprotocol.types import Position, Range, TextEdit, WorkspaceEdit
 
-from rattle_lsp._source import Block, Brackets, Lines, _is_word, blocks, code_only, zones
+from rattle_lsp._source import Block, Brackets, Lines, blocks, code_only, word_at, zones
 from rattle_lsp.semantic_tokens import _CONTRACT_KEYWORDS, _KEYWORDS, _TYPES
 
 # Keywords, also those of contracts, built-in types, and the `main` that a program starts with.
@@ -521,11 +521,7 @@ def _same_name(
     cursor = lines.offset(line, character)
     if cursor is None:
         return None
-    while cursor > 0 and _is_word(text[cursor - 1]):  # the cursor can also be just past the name
-        cursor -= 1
-    end = cursor
-    while end < len(text) and _is_word(text[end]):
-        end += 1
+    cursor, end = word_at(text, cursor)
     word = text[cursor:end]
     if not _can_be_a_name(word):
         return None
